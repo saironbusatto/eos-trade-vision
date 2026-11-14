@@ -82,3 +82,5 @@
 ## [2026-11-14] update | Funding Carry Regime (paper monitor added)
 
 ## [2026-11-14] update | Theory 2 Trailing-Stop Trend (H1 rejected)
+
+## [2026-11-14] update | Theory 2b Momentum (H1 not met; 28d time-series PROMISING)
