@@ -18,7 +18,14 @@ Critério (Sharpe do excesso sobre o T-bill, semanal anualizado):
   DSR com todas as 14 séries (12 do M1 + 2 do M2) como tentativas.
 Período: operação 2021-01-04..2026-06 (2020 só aquece o sinal). Jul–out 2026 não é lido.
 
-    ~/.local/share/wow-voz/venv/bin/python -I ncm/momentum.py [--selftest]
+Robustez (--robustez), registrada depois de ver o resultado de 28d e antes de rodar; 4 variantes (12 de 12):
+  R1 21d caixa e R2 35d caixa (perp, como o M1).
+  R3 28d caixa com as semanas compradas no spot (0,11% por ponta, sem funding).
+  R4 28d venda: semanas compradas no spot, vendidas no perp.
+  "28d é robusto" se R1 e R2, em BTC E ETH, batem o comprar e segurar nas duas metades e ficam acima de 95% dos
+  sorteios. R3 e R4 passam com o critério completo do M1, com o DSR sobre as 22 séries (14 + 8).
+
+    ~/.local/share/wow-voz/venv/bin/python -I ncm/momentum.py [--selftest | --robustez]
 """
 import json
 import math
@@ -112,6 +119,68 @@ def m2_pesos(nota: np.ndarray, top: int = TOP) -> np.ndarray:
             escolhidas = ok[np.argsort(-linha[ok], kind="stable")[:top]]
             W[i, escolhidas] = 1 / len(escolhidas)
     return W
+
+
+def hibrida(w: np.ndarray, RS: np.ndarray, R: np.ndarray, FU: np.ndarray, rf: np.ndarray) -> np.ndarray:
+    """Uma moeda, w em {+1, 0, -1}: semanas compradas no spot (sem funding), vendidas no perp."""
+    ws, wp = np.maximum(w, 0.0), np.minimum(w, 0.0)
+
+    def giro(x: np.ndarray) -> np.ndarray:
+        return np.abs(np.diff(x, prepend=0.0))
+    return ws * RS + wp * (R - FU) + (1 - np.abs(w)) * rf - c.CUSTO_SPOT * giro(ws) - CUSTO * giro(wp)
+
+
+def robustez(d: dict, j: int, rng) -> dict:
+    rf, ano = d["rf"], d["ano"]
+    bh = resumo(d["RS"][:, j], rf, ano)
+    R, RS, FU = d["R"][:, j], d["RS"][:, j], d["FU"][:, j]
+
+    def perp(w):
+        return carteira(w[:, None], R[:, None], FU[:, None], rf)
+
+    def spot(w):
+        return hibrida(w, RS, R, FU, rf)
+    out = {"buy_hold": bh}
+    for nome, dias, modo, ret in (("R1 21d caixa", 21, "caixa", perp), ("R2 35d caixa", 35, "caixa", perp),
+                                  ("R3 28d caixa spot", 28, "caixa", spot), ("R4 28d venda spot+perp", 28, "venda", spot)):
+        w = m1_pesos(passado(d, dias)[:, j], modo)
+        res = resumo(ret(w), rf, ano)
+        frac = float((w > 0).mean())
+        ctl = [sharpe(ret(m1_pesos(np.where(rng.random(len(w)) < frac, 1.0, -1.0), modo)), rf) for _ in range(SORTEIOS)]
+        res["acima_de"] = float((np.array(ctl) < res["sharpe"]).mean())
+        res["bate_bh"] = all(res[m] > bh[m] for m in METADES)
+        out[nome] = res
+    return out
+
+
+def main_robustez() -> int:
+    anteriores = json.loads(SAIDA.read_text())
+    srs = [r["_sr"] for g in anteriores.values() for n, r in g.items() if n.startswith("M")]
+    assert len(srs) == 14, len(srs)
+    d = dados()
+    rng = np.random.default_rng(1)
+    out = {s: robustez(d, d["simbolos"].index(s), rng) for s in ("BTCUSDT", "ETHUSDT")}
+    srs += [r["_sr"] for g in out.values() for n, r in g.items() if n.startswith("R")]
+    for s in out:
+        print(f"\n===== {s} =====")
+        for n, r in out[s].items():
+            if n.startswith("R"):
+                r["dsr"] = c.dsr(r["_sr"], srs, r["_n"], r["_assim"], r["_curt"])
+            print(linha("comprar e segurar" if n == "buy_hold" else n, r)
+                  + (f"  DSR {r['dsr']:.2f}  bate B&H nas metades: {'sim' if r['bate_bh'] else 'não'}" if "dsr" in r else ""))
+    print(f"\n===== veredito ({len(srs)} séries no DSR) =====")
+    ok = {n: [out[s][n]["bate_bh"] and out[s][n]["acima_de"] >= 0.95 for s in out] for n in out["BTCUSDT"] if n[0] == "R"}
+    robusto = all(ok["R1 21d caixa"]) and all(ok["R2 35d caixa"])
+    print(f"28d é robusto (R1 e R2 batem B&H nas metades e 95% dos sorteios em BTC e ETH): {'SIM' if robusto else 'NÃO'}")
+    for n in ("R3 28d caixa spot", "R4 28d venda spot+perp"):
+        passa = all(ok[n]) and all(out[s][n]["dsr"] > 0.95 for s in out)
+        out["BTCUSDT"][n]["passa"] = out["ETHUSDT"][n]["passa"] = passa
+        print(f"{n}: {'PASSA' if passa else 'NÃO PASSA'}")
+    out["robusto_28d"] = robusto
+    destino = SAIDA.with_name("metricas-momentum-robustez.json")
+    destino.write_text(json.dumps(out, indent=1))
+    print(f"\n{destino}")
+    return 0
 
 
 def m1(d: dict, j: int, rng) -> dict:
@@ -212,6 +281,12 @@ def selftest() -> None:
     assert np.isnan(passado(d, 7)[0, 0])
     d["P"][200 - 7 * 24, 0] = 1.0
     assert abs(passado(d, 7)[0, 0] - 1.0) < 1e-12
+    # híbrida: compra no spot sem funding, vira para vendido no perp (sai do spot e entra no perp)
+    r = hibrida(np.array([1.0, -1.0, 0.0]), np.array([0.1, 0.0, 0.0]), np.array([0.2, -0.05, 0.0]),
+                np.array([0.01, 0.01, 0.0]), np.array([0.0, 0.0, 0.002]))
+    assert abs(r[0] - (0.1 - c.CUSTO_SPOT)) < 1e-12
+    assert abs(r[1] - (0.05 + 0.01 - c.CUSTO_SPOT - CUSTO)) < 1e-12
+    assert abs(r[2] - (0.002 - CUSTO)) < 1e-12
     print("selftest ok")
 
 
@@ -219,4 +294,4 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         selftest()
         sys.exit(0)
-    sys.exit(main())
+    sys.exit(main_robustez() if "--robustez" in sys.argv else main())
