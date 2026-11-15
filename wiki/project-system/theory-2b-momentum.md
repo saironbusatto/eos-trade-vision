@@ -106,4 +106,32 @@ ETH is the strongest result of the research line so far: it fails only the Defla
         prove anything alone.
     - Nothing goes live with money on this result.
 
+## Robustness of 28d (2026-11-14)
+
+The last 4 variants of the budget, registered before running (`95c89aa`); `ncm/momentum.py --robustez`.
+**28d is not robust. It is an isolated peak.**
+
+| | BTC Sharpe | BTC halves | vs random | ETH Sharpe | ETH halves | vs random |
+|---|---|---|---|---|---|---|
+| Buy and hold | 0.41 | 0.41 / 0.43 | | 0.45 | 0.73 / 0.05 | |
+| R1 21d cash | 0.32 | 0.15 / 0.62 | 76% | 0.42 | 0.46 / 0.38 | 83% |
+| R2 35d cash | 0.46 | 0.29 / 0.75 | 91% | 0.63 | 0.47 / 0.89 | 92% |
+| (28d cash, perp) | 0.91 | 1.09 / 0.65 | 99% | 0.80 | 0.87 / 0.70 | 98% |
+| R3 28d cash, spot long | 1.08 | 1.28 / 0.78 | 100% | 0.94 | 1.06 / 0.78 | 100% |
+| R4 28d short, spot long | 1.19 | 1.55 / 0.65 | 100% | 1.03 | 0.99 / 1.10 | 100% |
+
+- The registered robustness test fails. R1 and R2 do not beat buy and hold in both halves on either coin, and they
+  beat 76–92% of the random series, not 95%.
+- Across 7, 14, 21, 28 and 35 days, only 28 stands out. A real trend effect should hold for neighbouring lookbacks.
+  When one value stands out alone, the likely cause is the timing of a few big moves in this sample.
+- Buying spot instead of the perp removes funding and raises the 28d Sharpe by 0.1–0.2, but the DSR is still
+  0.56–0.77 with 22 trials. R3 and R4: **NOT PASSED**.
+- Raw: `metricas-momentum-robustez.json`; log `logs/momentum-robustez.log`. Variants used: 12 of 12.
+
+**Revised classification:**
+- "28-day time-series momentum beats buy and hold" moves from PROMISING to **INCONCLUSIVE, likely chance**.
+- Across 5 lookbacks the evidence is mixed. Weekly trend following roughly matches buy and hold risk-adjusted (Sharpe
+  0.3–0.6 vs 0.4) with smaller drawdowns, but not reliably better.
+- The budget is spent. Choosing 28d now and running it would be choosing the best of 12 after the fact.
+
 See also: [[Theory 2 Trailing-Stop Trend]], [[Theory 3 Volatility-Managed Exposure]], [[Funding Carry Regime]].
