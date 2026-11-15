@@ -84,3 +84,5 @@
 ## [2026-11-14] update | Theory 2 Trailing-Stop Trend (H1 rejected)
 
 ## [2026-11-14] update | Theory 2b Momentum (H1 not met; 28d time-series PROMISING)
+
+## [2026-11-14] update | Theory 2b Momentum (robustness: 28d is an isolated peak; budget spent)
